@@ -13,6 +13,7 @@ Persisted to <persona data dir>/work_streams.json. Also emits the same EventBus 
 types voice turns emit (turn.start/turn.llm/metric) so the existing
 metrics/logs dashboard panels pick up text-chat activity for free.
 """
+import datetime
 import json
 import re
 import threading
@@ -230,12 +231,26 @@ def clear_stream(stream_id: str) -> dict[str, Any]:
         return stream
 
 
+def _today() -> datetime.date:
+    return datetime.date.today()
+
+
 def _build_system_prompt(cfg: dict[str, Any], focus_area: str = "", context: dict[str, Any] | None = None) -> str:
     """The routing brain's system prompt for one text turn: the persona's base
     prompt, the AGENTS and FOCUS AREAS sections, the focus area's notes when
     there is one, and an external client's context payload when given."""
     ollama_cfg = cfg.get("ollama") or {}
     system_prompt = ollama_cfg.get("system_prompt", "")
+    # The base prompt is written for speech (a sentence or two). Typed chat can
+    # say more, so a persona may add text-only instructions; they sit right
+    # after the base prompt so they read as its amendment. Today's date rides
+    # with them so the model can tell "now" from "starting next week".
+    chat_prompt = (ollama_cfg.get("chat_prompt") or "").strip()
+    if chat_prompt:
+        today = _today()
+        system_prompt += (
+            f"\n\nTYPED CHAT — Today is {today:%A}, {today:%B} {today.day}, {today.year}.\n{chat_prompt}"
+        )
     routing_section = build_routing_prompt(cfg.get("agents"))
     if routing_section:
         system_prompt += f"\n\n{routing_section}"
